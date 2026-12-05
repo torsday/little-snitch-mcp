@@ -1,22 +1,18 @@
 use anyhow::Result;
 use clap::Parser;
 use rmcp::{
-    ErrorData as McpError, RoleServer, ServerHandler, ServiceExt,
+    ErrorData as McpError, ServerHandler, ServiceExt,
     handler::server::{
         router::{prompt::PromptRouter, tool::ToolRouter},
         wrapper::Parameters,
     },
     model::{
-        Annotated, CallToolResult, Content, GetPromptRequestParams, GetPromptResult,
-        Implementation, ListPromptsResult, ListResourceTemplatesResult, ListResourcesResult,
-        PaginatedRequestParams, PromptMessage, ProtocolVersion, RawResource, RawResourceTemplate,
-        ReadResourceRequestParams, ReadResourceResult, ResourceContents, ServerCapabilities,
-        ServerInfo,
+        CallToolResult, ContentBlock, Implementation, ListResourceTemplatesResult,
+        ListResourcesResult, PaginatedRequestParams, PromptMessage, ProtocolVersion,
+        ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult, Resource,
+        ResourceContents, ResourceTemplate, ServerCapabilities, ServerConfig,
     },
-    prompt, prompt_handler, prompt_router, schemars,
-    service::RequestContext,
-    tool, tool_handler, tool_router,
-    transport::stdio,
+    prompt, prompt_handler, prompt_router, schemars, tool, tool_handler, tool_router,
 };
 use tracing::{debug, info};
 use tracing_subscriber::EnvFilter;
@@ -51,7 +47,7 @@ fn text_resource_result<T: serde::Serialize>(
 /// Convert a tool's `Result<T: Serialize, String>` into the MCP wire shape
 /// every `#[tool]` method on this server returns:
 ///
-/// - `Ok(value)` → JSON-serialized `Content::text(...)` inside a `success`.
+/// - `Ok(value)` → JSON-serialized `ContentBlock::text(...)` inside a `success`.
 /// - `Err(msg)`  → `CallToolResult::error` carrying the message.
 /// - A serialization failure on `Ok(value)` is *also* surfaced as an error
 ///   (not silently swallowed into a "successful" body, as the prior
@@ -67,12 +63,12 @@ fn json_tool_result<T: serde::Serialize>(
 ) -> Result<CallToolResult, McpError> {
     match result {
         Ok(value) => match serde_json::to_string_pretty(&value) {
-            Ok(json) => Ok(CallToolResult::success(vec![Content::text(json)])),
-            Err(e) => Ok(CallToolResult::error(vec![Content::text(format!(
+            Ok(json) => Ok(CallToolResult::success(vec![ContentBlock::text(json)])),
+            Err(e) => Ok(CallToolResult::error(vec![ContentBlock::text(format!(
                 "internal: failed to serialize tool output: {e}"
             ))])),
         },
-        Err(msg) => Ok(CallToolResult::error(vec![Content::text(msg)])),
+        Err(msg) => Ok(CallToolResult::error(vec![ContentBlock::text(msg)])),
     }
 }
 
@@ -146,7 +142,9 @@ impl LittleSnitchServer {
         &self,
         Parameters(args): Parameters<EchoArgs>,
     ) -> Result<CallToolResult, McpError> {
-        Ok(CallToolResult::success(vec![Content::text(args.message)]))
+        Ok(CallToolResult::success(vec![ContentBlock::text(
+            args.message,
+        )]))
     }
 
     // Classification: SafeRead. No filesystem writes; reads are path-scoped.
@@ -680,8 +678,11 @@ impl LittleSnitchServer {
 #[tool_handler]
 #[prompt_handler(router = self.prompt_router)]
 impl ServerHandler for LittleSnitchServer {
-    fn get_info(&self) -> ServerInfo {
-        let mut info = ServerInfo::default();
+    fn get_info(&self) -> ServerConfig {
+        let mut info = ServerConfig::default();
+        // Since rmcp 3.x this is the fallback for a client asking for a
+        // version rmcp can't serve over `initialize`; a known version is
+        // negotiated as requested.
         info.protocol_version = ProtocolVersion::V_2025_03_26;
         info.capabilities = ServerCapabilities::builder()
             .enable_tools()
@@ -702,68 +703,26 @@ impl ServerHandler for LittleSnitchServer {
         _request: Option<PaginatedRequestParams>,
         _context: rmcp::service::RequestContext<rmcp::RoleServer>,
     ) -> Result<ListResourcesResult, McpError> {
-        let resource = Annotated {
-            raw: RawResource {
-                uri: resources::lsrules_files::URI.to_string(),
-                name: "lsrules-files".to_string(),
-                title: Some("Managed .lsrules files".to_string()),
-                description: Some(
-                    "Lists all .lsrules rule-group files in the managed rules directory."
-                        .to_string(),
-                ),
-                mime_type: Some("application/json".to_string()),
-                size: None,
-                icons: None,
-                meta: None,
-            },
-            annotations: None,
-        };
-        let schema_resource = Annotated {
-            raw: RawResource {
-                uri: resources::schema::URI.to_string(),
-                name: "lsrules-schema".to_string(),
-                title: Some(".lsrules JSON Schema".to_string()),
-                description: Some(
-                    "JSON Schema (draft-07) for Little Snitch .lsrules rule-group files. \
-                     Consult this before authoring or validating .lsrules content."
-                        .to_string(),
-                ),
-                mime_type: Some("application/schema+json".to_string()),
-                size: Some(resources::schema::SCHEMA_STR.len() as u32),
-                icons: None,
-                meta: None,
-            },
-            annotations: None,
-        };
-        let model_resource = Annotated {
-            raw: RawResource {
-                uri: resources::model::URI.to_string(),
-                name: "model".to_string(),
-                title: Some("Little Snitch model".to_string()),
-                description: Some(resources::model::DESCRIPTION.to_string()),
-                mime_type: Some("application/json".to_string()),
-                size: None,
-                icons: None,
-                meta: None,
-            },
-            annotations: None,
-        };
-        let rule_groups_resource = Annotated {
-            raw: RawResource {
-                uri: resources::rule_groups::URI.to_string(),
-                name: "model-rule-groups".to_string(),
-                title: Some("Rule groups listing".to_string()),
-                description: Some(
-                    "All rule groups with display names, active state, and rule counts."
-                        .to_string(),
-                ),
-                mime_type: Some("application/json".to_string()),
-                size: None,
-                icons: None,
-                meta: None,
-            },
-            annotations: None,
-        };
+        let resource = Resource::new(resources::lsrules_files::URI, "lsrules-files")
+            .with_title("Managed .lsrules files")
+            .with_description("Lists all .lsrules rule-group files in the managed rules directory.")
+            .with_mime_type("application/json");
+        let schema_resource = Resource::new(resources::schema::URI, "lsrules-schema")
+            .with_title(".lsrules JSON Schema")
+            .with_description(
+                "JSON Schema (draft-07) for Little Snitch .lsrules rule-group files. \
+                 Consult this before authoring or validating .lsrules content.",
+            )
+            .with_mime_type("application/schema+json")
+            .with_size(resources::schema::SCHEMA_STR.len() as u64);
+        let model_resource = Resource::new(resources::model::URI, "model")
+            .with_title("Little Snitch model")
+            .with_description(resources::model::DESCRIPTION)
+            .with_mime_type("application/json");
+        let rule_groups_resource = Resource::new(resources::rule_groups::URI, "model-rule-groups")
+            .with_title("Rule groups listing")
+            .with_description("All rule groups with display names, active state, and rule counts.")
+            .with_mime_type("application/json");
         Ok(ListResourcesResult::with_all_items(vec![
             resource,
             schema_resource,
@@ -777,34 +736,19 @@ impl ServerHandler for LittleSnitchServer {
         _request: Option<PaginatedRequestParams>,
         _context: rmcp::service::RequestContext<rmcp::RoleServer>,
     ) -> Result<ListResourceTemplatesResult, McpError> {
-        let tmpl = Annotated {
-            raw: RawResourceTemplate {
-                uri_template: resources::lsrules_files::URI_TEMPLATE.to_string(),
-                name: "lsrules-file".to_string(),
-                title: Some("Single .lsrules file".to_string()),
-                description: Some(
-                    "Content and validation status of one named .lsrules rule-group file."
-                        .to_string(),
-                ),
-                mime_type: Some("application/json".to_string()),
-                icons: None,
-            },
-            annotations: None,
-        };
-        let rule_group_tmpl = Annotated {
-            raw: RawResourceTemplate {
-                uri_template: resources::rule_groups::URI_TEMPLATE.to_string(),
-                name: "model-rule-group".to_string(),
-                title: Some("Single rule group".to_string()),
-                description: Some(
-                    "Full detail for one rule group: display name, active state, and all rules."
-                        .to_string(),
-                ),
-                mime_type: Some("application/json".to_string()),
-                icons: None,
-            },
-            annotations: None,
-        };
+        let tmpl = ResourceTemplate::new(resources::lsrules_files::URI_TEMPLATE, "lsrules-file")
+            .with_title("Single .lsrules file")
+            .with_description(
+                "Content and validation status of one named .lsrules rule-group file.",
+            )
+            .with_mime_type("application/json");
+        let rule_group_tmpl =
+            ResourceTemplate::new(resources::rule_groups::URI_TEMPLATE, "model-rule-group")
+                .with_title("Single rule group")
+                .with_description(
+                    "Full detail for one rule group: display name, active state, and all rules.",
+                )
+                .with_mime_type("application/json");
         Ok(ListResourceTemplatesResult::with_all_items(vec![
             tmpl,
             rule_group_tmpl,
@@ -815,6 +759,16 @@ impl ServerHandler for LittleSnitchServer {
         &self,
         request: ReadResourceRequestParams,
         _context: rmcp::service::RequestContext<rmcp::RoleServer>,
+    ) -> Result<ReadResourceResponse, McpError> {
+        self.read_resource_inner(request)
+            .map(ReadResourceResponse::from)
+    }
+}
+
+impl LittleSnitchServer {
+    fn read_resource_inner(
+        &self,
+        request: ReadResourceRequestParams,
     ) -> Result<ReadResourceResult, McpError> {
         let managed = managed_dir::ManagedDir::bootstrap()
             .map_err(|e| McpError::internal_error(format!("managed directory error: {e}"), None))?;
@@ -925,7 +879,13 @@ async fn main() -> Result<()> {
 
     let session =
         Arc::new(safety::Session::new().map_err(|e| anyhow::anyhow!("OS RNG failure: {e}"))?);
-    let service = LittleSnitchServer::new(session).serve(stdio()).await?;
+    // stdio through rmcp's AsyncRead/AsyncWrite adapter. rmcp's own
+    // `transport-io` feature would hand back the same handles on macOS, but
+    // since rmcp 3.x it also enables `tokio/net`, which the no-network
+    // invariant bans (deny.toml, tests/transport_is_stdio_only.rs).
+    let service = LittleSnitchServer::new(session)
+        .serve((tokio::io::stdin(), tokio::io::stdout()))
+        .await?;
     service.waiting().await?;
     Ok(())
 }

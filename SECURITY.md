@@ -60,7 +60,7 @@ The threat model deliberately excludes:
 
 These properties are pinned by code and CI; a regression that breaks any of them is a security defect:
 
-- Zero outbound network sockets in the binary (enforced by `cargo-deny [bans]` against HTTP-client crates and the absence of `tokio`'s `net` feature).
+- Zero outbound network sockets in the binary (enforced by `cargo-deny [bans]` against HTTP-client crates and a `cargo-deny` ban on `tokio`'s `net` feature anywhere in the resolved graph).
 - MCP transport is stdio-only.
 - Live-model mutations require `sudo` **and** a fresh HMAC-SHA256 token bound to a model-state hash.
 - Every live mutation is preceded by an automatic backup written to the managed `backups/` directory.

@@ -14,7 +14,7 @@
 //! operator, and forwarding the apply-side token to
 //! `apply_lsrules_file_to_live_model` after approval.
 
-use rmcp::model::{PromptMessage, PromptMessageRole};
+use rmcp::model::{PromptMessage, Role};
 use serde::Deserialize;
 
 /// Arguments to the prompt.
@@ -115,7 +115,7 @@ Notes:
         slug = slug,
     );
 
-    vec![PromptMessage::new_text(PromptMessageRole::User, body)]
+    vec![PromptMessage::new_text(Role::User, body)]
 }
 
 /// Map the operator-facing `scope` argument to the corresponding rule
@@ -171,7 +171,7 @@ mod tests {
     fn extract_text(msgs: &[PromptMessage]) -> String {
         msgs.iter()
             .filter_map(|m| match &m.content {
-                rmcp::model::PromptMessageContent::Text { text } => Some(text.clone()),
+                rmcp::model::ContentBlock::Text(t) => Some(t.text.clone()),
                 _ => None,
             })
             .collect::<Vec<_>>()
@@ -182,7 +182,7 @@ mod tests {
     fn returns_a_single_user_message() {
         let msgs = build_messages(&args("evil.example", None));
         assert_eq!(msgs.len(), 1);
-        assert!(matches!(msgs[0].role, PromptMessageRole::User));
+        assert!(matches!(msgs[0].role, Role::User));
     }
 
     #[test]

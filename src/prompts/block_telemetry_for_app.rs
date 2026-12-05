@@ -13,7 +13,7 @@
 //! is responsible for calling `create_lsrules_file` with the drafted
 //! content.
 
-use rmcp::model::{PromptMessage, PromptMessageRole};
+use rmcp::model::{PromptMessage, Role};
 use serde::Deserialize;
 
 /// Arguments to the prompt.
@@ -87,7 +87,7 @@ Notes:
         app_slug = slugify(&args.app_name),
     );
 
-    vec![PromptMessage::new_text(PromptMessageRole::User, body)]
+    vec![PromptMessage::new_text(Role::User, body)]
 }
 
 /// Conservatively slugify an app name for use in a filename.

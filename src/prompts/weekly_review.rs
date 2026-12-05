@@ -12,7 +12,7 @@
 //! can paste into a journal, share with a teammate, or feed back to
 //! the LLM for follow-up triage.
 
-use rmcp::model::{PromptMessage, PromptMessageRole};
+use rmcp::model::{PromptMessage, Role};
 use serde::Deserialize;
 
 /// Arguments to the prompt. Currently empty per the AC, but the type
@@ -116,10 +116,7 @@ Notes:
   whole week's traffic.
 ";
 
-    vec![PromptMessage::new_text(
-        PromptMessageRole::User,
-        body.to_string(),
-    )]
+    vec![PromptMessage::new_text(Role::User, body.to_string())]
 }
 
 #[cfg(test)]
@@ -129,7 +126,7 @@ mod tests {
     fn extract_text(msgs: &[PromptMessage]) -> String {
         msgs.iter()
             .filter_map(|m| match &m.content {
-                rmcp::model::PromptMessageContent::Text { text } => Some(text.clone()),
+                rmcp::model::ContentBlock::Text(t) => Some(t.text.clone()),
                 _ => None,
             })
             .collect::<Vec<_>>()
@@ -140,7 +137,7 @@ mod tests {
     fn returns_a_single_user_message() {
         let msgs = build_messages(&Args::default());
         assert_eq!(msgs.len(), 1);
-        assert!(matches!(msgs[0].role, PromptMessageRole::User));
+        assert!(matches!(msgs[0].role, Role::User));
     }
 
     #[test]

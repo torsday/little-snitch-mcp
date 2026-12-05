@@ -69,11 +69,21 @@ deny = [
 
     # Async networking primitives
     { crate = "async-net",          reason = "no-network invariant: no async networking" },
+    { crate = "socket2",            reason = "no-network invariant: no socket construction (pulled in by tokio's `net` feature)" },
     # Note: `mio` is intentionally NOT banned. It's a transitive dep of tokio's
     # `signal` and `process` features (which we use for clean stdio MCP shutdown
     # and CLI subprocess spawning). mio's networking APIs are only reachable via
-    # tokio's `net` feature, which is *not* in our feature list — that's the
-    # real gate, enforced by tests/transport_is_stdio_only.rs.
+    # tokio's `net` feature — that's the real gate, banned below on the
+    # resolved graph so a dependency can't switch it on behind our back.
+]
+
+# Feature bans, checked against the *resolved* feature set, not just our own
+# Cargo.toml. rmcp 3.x's `transport-io` feature enables `tokio/net` (for a
+# Linux-only non-blocking pipe path), which is why we wire stdio through
+# rmcp's AsyncRead/AsyncWrite adapter instead of enabling `transport-io`.
+# See tests/transport_is_stdio_only.rs and #204.
+features = [
+    { crate = "tokio", deny = ["net"] },
 ]
 
 # Crates that can appear in the graph but only via the listed parents.
