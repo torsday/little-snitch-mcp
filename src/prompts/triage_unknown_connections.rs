@@ -11,7 +11,7 @@
 //! The prompt is a server-side **template** returning instructions
 //! for the LLM. The LLM calls `tail_traffic` and `add_rule_to_lsrules_file`.
 
-use rmcp::model::{PromptMessage, PromptMessageRole};
+use rmcp::model::{PromptMessage, Role};
 use serde::Deserialize;
 
 /// Arguments to the prompt.
@@ -117,7 +117,7 @@ Notes:
         process_human = process_human,
     );
 
-    vec![PromptMessage::new_text(PromptMessageRole::User, body)]
+    vec![PromptMessage::new_text(Role::User, body)]
 }
 
 #[cfg(test)]
@@ -134,7 +134,7 @@ mod tests {
     fn extract_text(msgs: &[PromptMessage]) -> String {
         msgs.iter()
             .filter_map(|m| match &m.content {
-                rmcp::model::PromptMessageContent::Text { text } => Some(text.clone()),
+                rmcp::model::ContentBlock::Text(t) => Some(t.text.clone()),
                 _ => None,
             })
             .collect::<Vec<_>>()
@@ -145,7 +145,7 @@ mod tests {
     fn returns_a_single_user_message() {
         let msgs = build_messages(&args(None, None));
         assert_eq!(msgs.len(), 1);
-        assert!(matches!(msgs[0].role, PromptMessageRole::User));
+        assert!(matches!(msgs[0].role, Role::User));
     }
 
     #[test]

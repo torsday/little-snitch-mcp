@@ -5,7 +5,7 @@
 //! the LLM. The LLM, having read the instructions, calls
 //! `get_rules_for_process` and formats the result. No live mutation.
 
-use rmcp::model::{PromptMessage, PromptMessageRole};
+use rmcp::model::{PromptMessage, Role};
 use serde::Deserialize;
 
 /// Arguments to the prompt.
@@ -61,7 +61,7 @@ Notes:
         process = args.process,
     );
 
-    vec![PromptMessage::new_text(PromptMessageRole::User, body)]
+    vec![PromptMessage::new_text(Role::User, body)]
 }
 
 #[cfg(test)]
